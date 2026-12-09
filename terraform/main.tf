@@ -1,188 +1,177 @@
-# it is edited for the github (actual implementation vary)
-
 terraform {
+  required_version = ">= 1.10.0"
+
   required_providers {
-    aws = {
-      source  = "hashicorp/aws"
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
       version = "~> 5.0"
+    }
+    neon = {
+      source  = "neondatabase/neon"
+      version = "0.19.0-beta.5"
+    }
+    vercel = {
+      source  = "vercel/vercel"
+      version = ">= 4.8.0, < 5.0.0"
     }
   }
 }
 
-provider "aws" {
-  region = var.aws_region
+provider "cloudflare" {}
+provider "neon" {}
+provider "vercel" {}
+
+resource "cloudflare_r2_bucket" "journal_media" {
+  account_id = var.cloudflare_account_id
+  name       = var.r2_bucket_name
+  location   = var.r2_location
 }
 
-# 1. Amazon S3 - Storage
-
-resource "aws_s3_bucket" "blog_assets" {
-  bucket        = var.bucket_name
-  force_destroy = true
-}
-
-resource "aws_s3_bucket_public_access_block" "blog_assets_public_access" {
-  bucket = aws_s3_bucket.blog_assets.id
-
-  block_public_acls       = false
-  block_public_policy     = false
-  ignore_public_acls      = false
-  restrict_public_buckets = false
-}
-
-resource "aws_s3_bucket_policy" "allow_public_read" {
-  bucket = aws_s3_bucket.blog_assets.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid       = "PublicReadGetObject"
-        Effect    = "Allow"
-        Principal = "*"
-        Action    = "s3:GetObject"
-        Resource  = "${aws_s3_bucket.blog_assets.arn}/*"
-      },
-    ]
-  })
-  depends_on = [aws_s3_bucket_public_access_block.blog_assets_public_access]
-}
-
-resource "aws_s3_bucket_cors_configuration" "blog_assets_cors" {
-  bucket = aws_s3_bucket.blog_assets.id
-
-  cors_rule {
-    allowed_headers = ["*"]
-    allowed_methods = ["GET", "POST", "PUT"]
-    allowed_origins = [
-      "http://localhost:3000",
-      "https://${var.vercel_domain}"
-    ]
+resource "cloudflare_r2_bucket_cors" "journal_media" {
+  account_id  = var.cloudflare_account_id
+  bucket_name = cloudflare_r2_bucket.journal_media.name
+  rules = [{
+    id = "journal-media"
+    allowed = {
+      methods = ["GET", "PUT", "HEAD"]
+      origins = ["https://${var.vercel_domain}", "http://localhost:3000"]
+      headers = ["Content-Type"]
+    }
     expose_headers  = ["ETag"]
-    max_age_seconds = 3000
+    max_age_seconds = 3600
+  }]
+}
+
+resource "cloudflare_r2_custom_domain" "journal_media" {
+  account_id  = var.cloudflare_account_id
+  bucket_name = cloudflare_r2_bucket.journal_media.name
+  domain      = var.r2_public_domain
+  enabled     = true
+  zone_id     = var.cloudflare_zone_id
+  min_tls     = "1.2"
+}
+
+resource "neon_project" "journal" {
+  name           = var.neon_project_name
+  region_id      = var.neon_region
+  pg_version     = 17
+  database_name  = "journal"
+  database_user  = "journal_admin"
+  store_password = true
+
+  primary_compute = {
+    autoscaling_limit_min_cu = 0.25
+    autoscaling_limit_max_cu = 1
+    suspend_timeout_seconds  = 300
   }
 }
 
-# 2. Amazon Cognito - Authentication
+ephemeral "neon_connection_uri" "journal" {
+  project_id = neon_project.journal.id
+  branch_id  = neon_project.journal.default_branch_id
+  database   = neon_project.journal.database_name
+  role       = neon_project.journal.database_user
+}
 
-resource "aws_cognito_user_pool" "blog_auth" {
-  name = "blog-platform-auth-pool"
+resource "vercel_project" "journal" {
+  name      = var.vercel_project_name
+  framework = "nextjs"
 
-  username_attributes        = ["email"]
-  auto_verified_attributes   = ["email"]
-
-  password_policy {
-    minimum_length    = 8
-    require_lowercase = true
-    require_numbers   = true
-    require_symbols   = false
-    require_uppercase = true
-  }
-
-  admin_create_user_config {
-    allow_admin_create_user_only = true
-  }
-
-  # Simplified verified email
-  verification_message_template {
-    default_email_option = "CONFIRM_WITH_CODE"
-    email_subject        = "Your blog verification code"
-    email_message        = "Your verification code is {####}."
+  git_repository = {
+    type = "github"
+    repo = var.github_repository
   }
 }
 
-resource "aws_cognito_user_pool_client" "blog_auth_client" {
-  name         = "blog-platform-client"
-  user_pool_id = aws_cognito_user_pool.blog_auth.id
-
-  generate_secret = true
-
-  explicit_auth_flows = [
-    "ALLOW_USER_PASSWORD_AUTH",
-    "ALLOW_USER_SRP_AUTH",
-    "ALLOW_REFRESH_TOKEN_AUTH"
-  ]
-
-  supported_identity_providers = ["COGNITO"]
-  
-  # For NextAuth.js
-  allowed_oauth_flows_user_pool_client = true
-  allowed_oauth_flows                  = ["code"]
-  allowed_oauth_scopes                 = ["email", "openid", "profile"]
-  callback_urls                        = [
-    "http://localhost:3000/api/auth/callback/cognito",
-    "https://${var.vercel_domain}/api/auth/callback/cognito"
-  ]
-  logout_urls                          = [
-    "http://localhost:3000",
-    "https://${var.vercel_domain}",
-    "https://${var.vercel_domain}/admin"
-  ]
+resource "vercel_project_environment_variable" "database_url" {
+  project_id       = vercel_project.journal.id
+  key              = "DATABASE_URL"
+  value_wo         = ephemeral.neon_connection_uri.journal.uri_pooler
+  value_wo_version = 1
+  target           = ["production", "preview"]
+  sensitive        = true
 }
 
-# Cognito Domain for Hosted UI (NextAuth uses this)
-resource "aws_cognito_user_pool_domain" "blog_auth_domain" {
-  domain       = var.cognito_domain_prefix
-  user_pool_id = aws_cognito_user_pool.blog_auth.id
+resource "vercel_project_environment_variable" "nextauth_url" {
+  project_id = vercel_project.journal.id
+  key        = "NEXTAUTH_URL"
+  value      = "https://${var.vercel_domain}"
+  target     = ["production"]
+  sensitive  = false
 }
 
-# 3. Amazon RDS - PostgreSQL Database (Free Tier)
-
-# Use default VPC for simplicity in free tier
-data "aws_vpc" "default" {
-  default = true
+resource "vercel_project_environment_variable" "nextauth_secret" {
+  project_id       = vercel_project.journal.id
+  key              = "NEXTAUTH_SECRET"
+  value_wo         = var.nextauth_secret
+  value_wo_version = 1
+  target           = ["production", "preview"]
+  sensitive        = true
 }
 
-# Default subnets for DB Subnet Group
-data "aws_subnets" "default" {
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.default.id]
-  }
+resource "vercel_project_environment_variable" "admin_email" {
+  project_id = vercel_project.journal.id
+  key        = "ADMIN_EMAIL"
+  value      = var.admin_email
+  target     = ["production", "preview"]
+  sensitive  = false
 }
 
-resource "aws_db_subnet_group" "db_subnet" {
-  name       = "blog-platform-db-subnet-group"
-  subnet_ids = data.aws_subnets.default.ids
+resource "vercel_project_environment_variable" "admin_password_hash" {
+  project_id       = vercel_project.journal.id
+  key              = "ADMIN_PASSWORD_HASH"
+  value_wo         = var.admin_password_hash
+  value_wo_version = 1
+  target           = ["production", "preview"]
+  sensitive        = true
 }
 
-# Security group allowing public access on port 5432 (for dev purposes)
-resource "aws_security_group" "rds_sg" {
-  name        = "blog-platform-db-sg"
-  description = "Allow inbound PostgreSQL traffic"
-  vpc_id      = data.aws_vpc.default.id
-
-  ingress {
-    from_port   = 5432
-    to_port     = 5432
-    protocol    = "tcp"
-    cidr_blocks = ["YOUR_IP_ADDRESS/32"] # Placeholder: Restrict to your specific IP for production
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+resource "vercel_project_environment_variable" "r2_account_id" {
+  project_id = vercel_project.journal.id
+  key        = "R2_ACCOUNT_ID"
+  value      = var.cloudflare_account_id
+  target     = ["production", "preview"]
+  sensitive  = false
 }
 
-resource "aws_db_instance" "blog_db" {
-  identifier           = "blog-platform-rds"
-  allocated_storage    = 20
-  storage_type         = "gp2"
-  engine               = "postgres"
-  engine_version       = "15.7" # Recommended Postgres version
-  instance_class       = "db.t4g.micro" # Free tier eligible
-  db_name              = var.db_name
-  username             = var.db_username
-  password             = var.db_password
-  parameter_group_name = "default.postgres15"
-  skip_final_snapshot  = true
-  publicly_accessible  = true
+resource "vercel_project_environment_variable" "r2_bucket_name" {
+  project_id = vercel_project.journal.id
+  key        = "R2_BUCKET_NAME"
+  value      = cloudflare_r2_bucket.journal_media.name
+  target     = ["production", "preview"]
+  sensitive  = false
+}
 
-  db_subnet_group_name   = aws_db_subnet_group.db_subnet.name
-  vpc_security_group_ids = [aws_security_group.rds_sg.id]
-  
-  tags = {
-    Name = "BlogPlatformDatabase"
-  }
+resource "vercel_project_environment_variable" "r2_access_key_id" {
+  project_id       = vercel_project.journal.id
+  key              = "R2_ACCESS_KEY_ID"
+  value_wo         = var.r2_access_key_id
+  value_wo_version = 1
+  target           = ["production", "preview"]
+  sensitive        = true
+}
+
+resource "vercel_project_environment_variable" "r2_secret_access_key" {
+  project_id       = vercel_project.journal.id
+  key              = "R2_SECRET_ACCESS_KEY"
+  value_wo         = var.r2_secret_access_key
+  value_wo_version = 1
+  target           = ["production", "preview"]
+  sensitive        = true
+}
+
+resource "vercel_project_environment_variable" "r2_public_url" {
+  project_id = vercel_project.journal.id
+  key        = "R2_PUBLIC_URL"
+  value      = "https://${var.r2_public_domain}"
+  target     = ["production", "preview"]
+  sensitive  = false
+}
+
+resource "vercel_project_environment_variable" "r2_public_hostname" {
+  project_id = vercel_project.journal.id
+  key        = "R2_PUBLIC_HOSTNAME"
+  value      = var.r2_public_domain
+  target     = ["production", "preview"]
+  sensitive  = false
 }

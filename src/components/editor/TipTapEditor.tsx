@@ -37,7 +37,7 @@ const MenuBar = ({ editor, onImageUpload }: { editor: any, onImageUpload?: (file
       if (input.files?.length && onImageUpload) {
         const file = input.files[0];
         const url = await onImageUpload(file);
-        editor.chain().focus().setImage({ src: url }).run();
+        if (url) editor.chain().focus().setImage({ src: url }).run();
       }
     };
     input.click();

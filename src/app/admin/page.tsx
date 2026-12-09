@@ -3,13 +3,38 @@
 import { signIn } from "next-auth/react";
 import { useState } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 
 export default function AdminLoginPage() {
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const router = useRouter();
 
-  const handleSignIn = async () => {
+  const handleSignIn = async (formData: FormData) => {
     setIsLoading(true);
-    await signIn("cognito", { callbackUrl: "/dashboard" });
+    setError("");
+
+    try {
+      const result = await signIn("credentials", {
+        email: formData.get("email"),
+        password: formData.get("password"),
+        callbackUrl: "/dashboard",
+        redirect: false,
+      });
+
+      if (!result || result.error) {
+        setError("Invalid email or password.");
+        return;
+      }
+
+      router.push(result.url ?? "/dashboard");
+      router.refresh();
+    } catch (signInError) {
+      console.error("Admin sign-in failed:", signInError);
+      setError("Sign-in failed. Please try again.");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -40,9 +65,25 @@ export default function AdminLoginPage() {
 
             <div className="h-px bg-[#2a2a2a]" />
 
-            <div className="space-y-4">
+            <form action={handleSignIn} className="space-y-4">
+              <input
+                type="email"
+                name="email"
+                autoComplete="username"
+                required
+                placeholder="Admin email"
+                className="w-full h-12 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] px-4 text-sm outline-none focus:border-zinc-500"
+              />
+              <input
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                required
+                placeholder="Password"
+                className="w-full h-12 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] px-4 text-sm outline-none focus:border-zinc-500"
+              />
               <button
-                onClick={handleSignIn}
+                type="submit"
                 disabled={isLoading}
                 className="w-full h-12 bg-white text-[#1a1c1c] font-bold text-sm rounded-lg hover:bg-[#d4d4d4] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3"
               >
@@ -55,17 +96,19 @@ export default function AdminLoginPage() {
                       <polyline points="10 17 15 12 10 7" />
                       <line x1="15" y1="12" x2="3" y2="12" />
                     </svg>
-                    Sign In with AWS Cognito
+                    Sign In
                   </>
                 )}
               </button>
 
+              {error && <p role="alert" className="text-center text-sm text-red-400">{error}</p>}
+
               <p className="text-center text-[11px] text-zinc-600 leading-relaxed">
-                Authentication is handled securely via AWS Cognito.
+                Sign-in is restricted to the configured admin account.
                 <br />
-                Only pre-configured admin accounts can sign in.
+                Your credentials are checked securely on the server.
               </p>
-            </div>
+            </form>
           </div>
 
           <div className="mt-8 sm:mt-10 flex items-center justify-center gap-6 text-[10px] uppercase tracking-[0.15em] font-semibold text-zinc-700">

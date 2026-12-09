@@ -1,32 +1,19 @@
-output "s3_bucket_name" {
-  value = aws_s3_bucket.blog_assets.id
+output "r2_bucket_name" {
+  description = "Cloudflare R2 bucket for uploaded media."
+  value       = cloudflare_r2_bucket.journal_media.name
 }
 
-output "s3_bucket_region" {
-  value = var.aws_region
+output "r2_public_url" {
+  description = "Public media base URL."
+  value       = "https://${var.r2_public_domain}"
 }
 
-output "cognito_user_pool_id" {
-  value = aws_cognito_user_pool.blog_auth.id
+output "neon_project_id" {
+  description = "Neon PostgreSQL project ID."
+  value       = neon_project.journal.id
 }
 
-output "cognito_client_id" {
-  value = aws_cognito_user_pool_client.blog_auth_client.id
+output "vercel_project_id" {
+  description = "Vercel project ID."
+  value       = vercel_project.journal.id
 }
-
-output "cognito_issuer_url" {
-  value = "https://cognito-idp.${var.aws_region}.amazonaws.com/${aws_cognito_user_pool.blog_auth.id}"
-}
-
-output "rds_endpoint" {
-  value = aws_db_instance.blog_db.endpoint
-}
-
-output "rds_db_name" {
-  value = aws_db_instance.blog_db.db_name
-}
-
-output "rds_username" {
-  value = aws_db_instance.blog_db.username
-}
-

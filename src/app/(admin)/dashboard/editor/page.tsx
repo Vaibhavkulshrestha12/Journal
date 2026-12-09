@@ -57,8 +57,8 @@ export default function EditorPage({ searchParams }: { searchParams: Promise<{ s
   const handleImageUpload = async (file: File): Promise<string> => {
     try {
       const { data } = await axios.post("/api/upload", {
-        filename: file.name,
-        contentType: file.type
+        contentType: file.type,
+        size: file.size,
       });
 
       await axios.put(data.uploadUrl, file, {
@@ -68,6 +68,11 @@ export default function EditorPage({ searchParams }: { searchParams: Promise<{ s
       return data.publicUrl;
     } catch (err) {
       console.error("Upload failed", err);
+      alert(
+        axios.isAxiosError(err)
+          ? err.response?.data?.error || "Image upload failed. Please try again."
+          : "Image upload failed. Please try again.",
+      );
       return "";
     }
   };

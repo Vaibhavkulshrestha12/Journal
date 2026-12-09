@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       {
         protocol: "https",
-        hostname: "**.amazonaws.com",
+        hostname: process.env.R2_PUBLIC_HOSTNAME || "**.r2.dev",
       },
     ],
   },
