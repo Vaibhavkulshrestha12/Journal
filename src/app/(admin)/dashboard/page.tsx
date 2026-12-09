@@ -7,6 +7,8 @@ import {
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
+export const dynamic = "force-dynamic";
+
 export default async function AdminDashboardPage() {
   const postsCount = await prisma.post.count();
   const totalViews = await prisma.post.aggregate({

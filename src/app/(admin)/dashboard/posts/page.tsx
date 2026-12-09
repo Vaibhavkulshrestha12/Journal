@@ -5,6 +5,8 @@ import { FileText, Eye, ThumbsUp } from "lucide-react";
 import { formatNumber, cn } from "@/lib/utils";
 import PostActions from "@/components/dashboard/PostActions";
 
+export const dynamic = "force-dynamic";
+
 export default async function PostsManagementPage() {
   const posts = await prisma.post.findMany({
     orderBy: { createdAt: "desc" }

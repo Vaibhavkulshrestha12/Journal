@@ -5,6 +5,8 @@ import {
   MessageSquare, TrendingUp
 } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+
 export default async function AnalyticsPage() {
   const postsCount = await prisma.post.count();
   const publishedCount = await prisma.post.count({ where: { status: "PUBLISHED" } });

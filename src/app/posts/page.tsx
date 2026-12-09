@@ -2,6 +2,8 @@ import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { formatNumber } from "@/lib/utils";
 
+export const dynamic = "force-dynamic";
+
 export default async function ArchivePage() {
   const posts = await prisma.post.findMany({
     where: { status: "PUBLISHED" },

@@ -6,6 +6,8 @@ import { Eye } from "lucide-react";
 import DecryptedText from "@/components/ui/DecryptedText";
 import MobileNav from "@/components/layout/MobileNav";
 
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   const latestPosts = await prisma.post.findMany({
     where: { status: "PUBLISHED" },
